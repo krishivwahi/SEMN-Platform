@@ -14,7 +14,9 @@ beta        OLS beta of the security's return on the market return, 252 rows (mi
 momentum    sum of log returns from t-251 to t-21 (12-1 month momentum; skips the last month)
 reversal    sum of log returns over the last 21 rows (1-month reversal)
 volatility  standard deviation of daily returns over 60 rows (min 40)
-size        log market cap (only when market cap is supplied)
+size            log market cap
+book_to_price   common equity / market cap     } only when fundamentals are supplied,
+earnings_yield  annual net income / market cap } dated by filing (``semn.data.fundamentals``)
 """
 
 from __future__ import annotations
@@ -30,26 +32,27 @@ MOMENTUM_WINDOW, MOMENTUM_SKIP = 252, 21
 REVERSAL_WINDOW = 21
 VOL_WINDOW, VOL_MIN = 60, 40
 STYLES = ["beta", "momentum", "reversal", "volatility"]
+FUNDAMENTAL_STYLES = ["size", "book_to_price", "earnings_yield"]
 
 
 def style_exposures(
     returns: pl.DataFrame,
     market: pl.DataFrame,
-    market_cap: Optional[pl.DataFrame] = None,
+    fundamentals: Optional[pl.DataFrame] = None,
 ) -> pl.DataFrame:
     """
     Raw (unstandardized) style exposures.
 
     Parameters
     ----------
-    returns:    ``date, security_id, ret`` (``corporate_actions.total_returns`` output)
-    market:     ``date, ret`` market return (e.g. the benchmark's total return)
-    market_cap: optional ``date, security_id, market_cap``; adds ``size``
+    returns:      ``date, security_id, ret`` (``corporate_actions.total_returns`` output)
+    market:       ``date, ret`` market return (e.g. the benchmark's total return)
+    fundamentals: optional ``date, security_id, market_cap, book, net_income``; adds ``FUNDAMENTAL_STYLES``
 
     Returns
     -------
     pl.DataFrame
-        ``date, security_id`` + ``STYLES`` (+ ``size``), one row per input return row.
+        ``date, security_id`` + ``STYLES`` (+ ``FUNDAMENTAL_STYLES``), one row per input return row.
     """
     mom_len = MOMENTUM_WINDOW - MOMENTUM_SKIP
     both = pl.col("ret").is_not_null() & pl.col("mkt").is_not_null()
@@ -72,9 +75,11 @@ def style_exposures(
         )
         .select("date", _KEY, *STYLES)
     )
-    if market_cap is not None:
+    if fundamentals is not None:
+        cap = pl.col("market_cap")
         out = out.join(
-            market_cap.select("date", _KEY, pl.col("market_cap").log().alias("size")),
+            fundamentals.select("date", _KEY, cap.log().alias("size"), (pl.col("book") / cap).alias("book_to_price"),
+                                (pl.col("net_income") / cap).alias("earnings_yield")),
             on=["date", _KEY], how="left",
         )
     return out

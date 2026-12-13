@@ -6,13 +6,15 @@ from semn.factors.covariance import (
     diagnostics,
     factor_covariance,
     ledoit_wolf,
+    rmt_clip,
     specific_variance,
 )
-from semn.factors.exposures import STYLES, standardize, style_exposures
+from semn.factors.exposures import FUNDAMENTAL_STYLES, STYLES, standardize, style_exposures
 from semn.factors.risk_model import fit_factor_returns, next_returns
 
 __all__ = [
     "STYLES",
+    "FUNDAMENTAL_STYLES",
     "style_exposures",
     "standardize",
     "next_returns",
@@ -21,6 +23,7 @@ __all__ = [
     "specific_variance",
     "asset_covariance",
     "ledoit_wolf",
+    "rmt_clip",
     "diagnostics",
     "bias_statistic",
 ]

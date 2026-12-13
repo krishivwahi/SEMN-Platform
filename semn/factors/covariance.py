@@ -5,7 +5,8 @@ Risk estimates and their checks (Phase 2).
 
 Σ = X F Xᵀ + D: factor covariance F (EWMA of factor returns) plus specific
 variance D (EWMA of squared residuals).  The sample covariance shrunk with
-Ledoit–Wolf is the baseline it is compared against.  Diagnostics: symmetry,
+Ledoit–Wolf is the baseline it is compared against, with Marchenko–Pastur
+eigenvalue clipping (random matrix theory) as a second one.  Diagnostics: symmetry,
 smallest eigenvalue (PSD) and condition number; the bias statistic checks
 out-of-sample calibration (≈ 1 when forecast volatility is right).
 """
@@ -80,6 +81,23 @@ def ledoit_wolf(R: np.ndarray) -> tuple[np.ndarray, float]:
     delta = ((S - mu * np.eye(N)) ** 2).sum() / N
     shrink = 0.0 if delta == 0 else min(beta, delta) / delta
     return (1 - shrink) * S + shrink * mu * np.eye(N), shrink
+
+
+def rmt_clip(R: np.ndarray) -> np.ndarray:
+    """
+    Marchenko–Pastur denoising of the sample covariance of *R* (T × N).
+
+    Correlation eigenvalues below (1 + √(N/T))² are what pure noise produces; they are
+    replaced by their average, which keeps the trace.  Variances are left unchanged.
+    """
+    T, N = R.shape
+    vol = R.std(axis=0)
+    eig, V = np.linalg.eigh(np.corrcoef(R.T))
+    noise = eig <= (1 + np.sqrt(N / T)) ** 2
+    eig[noise] = eig[noise].mean()
+    C = (V * eig) @ V.T
+    d = np.sqrt(np.diag(C))
+    return C / np.outer(d, d) * np.outer(vol, vol)
 
 
 def diagnostics(S: np.ndarray) -> dict[str, float | bool]:

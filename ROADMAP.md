@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | **Timeline** | ~19 weeks (4.5 months) for the core platform; stretch tracks are extra |
-| **Current status** | Phase 1 complete on free data (D1 interim). Phase 2 core modelling built; size, value and sectors need a data source. See [Phase 2 status](#phase-2-status) |
+| **Current status** | Phases 1 and 2 built and tested on free data sources (D1 interim); the first run on real data is next. See [Phase 2 status](#phase-2-status) |
 
 ---
 
@@ -44,7 +44,7 @@ Python orchestrates research; pybind11 (or nanobind) connects Python to the C++2
 
 | ID | Decision | Options | Blocks | Status |
 |---|---|---|---|---|
-| **D1** | Market & reference data vendor | CRSP + Compustat via WRDS (gold standard, needs institutional access) · Norgate (delisted names + historical index membership) · Sharadar via Nasdaq Data Link (delisted names, PIT fundamentals with filing dates) · Free sources (Wikipedia/GitHub constituent lists — noisy, no delisting returns) | Phase 1 wk 1, Phase 2 fundamentals & GICS | **Interim: free** — Tiingo EOD + GitHub S&P 500 membership (see below); revisit before Phase 2 |
+| **D1** | Market & reference data vendor | CRSP + Compustat via WRDS (gold standard, needs institutional access) · Norgate (delisted names + historical index membership) · Sharadar via Nasdaq Data Link (delisted names, PIT fundamentals with filing dates) · Free sources (Wikipedia/GitHub constituent lists — noisy, no delisting returns) | Phase 1 wk 1, Phase 2 fundamentals & GICS | **Interim: free** — Tiingo EOD + GitHub S&P 500 membership (see below), SEC EDGAR fundamentals + Wikipedia GICS history for Phase 2 |
 | D2 | Storage backend | Parquet + Polars (default) · ClickHouse (only if query patterns justify it) | Phase 1 | Parquet first |
 | D3 | Tick / L2 data for stretch tracks | Databento, Polygon, or skip | Stretch S1, S2 | Deferred |
 
@@ -64,10 +64,13 @@ membership with effective dates, and (for Phase 2) point-in-time fundamentals an
 | Historical index membership | github.com/fja05680/sp500 (MIT), pinned to a commit | compiled from public sources, not S&P |
 | Ticker changes | hand-checked `RENAMES` table (25 entries) + `rename_suggestions` report | renames not in the table stay unmapped |
 | Delisting returns | — | none: 0% fallback (biases returns of failed names upward) |
-| GICS history, market cap, fundamentals | — | **blocks Phase 2**; SEC EDGAR (SIC codes, shares outstanding, filing dates) is the free candidate |
+| GICS history | monthly historical revisions of Wikipedia's S&P 500 table (`sources/wikipedia.py`) | edited by volunteers; a change is seen up to a month late |
+| Market cap, fundamentals | SEC EDGAR company facts with filing dates (`sources/edgar.py`) | tagged filings start 2009–2011; companies with several share classes use balance-sheet or EPS share counts |
 
 Share of S&P 500 members mapped to a priced security: 85% (2010), 91% (2015),
 96% (2018), 98% (2021), 99.6% (2024). The rest are reported in `unmapped_membership`.
+With only 10 year-end Wikipedia revisions, mapped members with a sector / a CIK: 94% / 92% (mid-2010),
+99% / 99% (2016), 100% / 100% (2020, 2024); the build uses one revision per month.
 Free tier: 50 requests/hour, so a 2010+ build (744 tickers) takes about 15 hours; downloads
 are cached and resumable. Tiingo forbids redistribution: vendor data stays under `/data/`, never in git.
 
@@ -214,9 +217,11 @@ Built and tested. The vendor adapter uses the interim free sources (D1 above); e
 | Cross-sectional WLS, factor returns + residuals (`risk_model.py`) | ✅ recovers known factor returns; residuals weighted-orthogonal to exposures |
 | Σ = XFXᵀ + D, Ledoit–Wolf baseline, diagnostics, bias statistic (`covariance.py`) | ✅ Ledoit–Wolf matches scikit-learn; bias statistic ≈ 1 out of sample on simulated data |
 | SPY benchmark in the data download | ✅ |
-| Size, value, GICS sectors | ⏸ code accepts market cap and sector inputs; needs a data source (SEC EDGAR: shares outstanding, filing dates) |
-| RMT (Marchenko–Pastur) denoising | ❌ optional |
-| Run on real data | ❌ needs the Tiingo download (D1) |
+| Size, book-to-price, earnings yield (`data/fundamentals.py`, `sources/edgar.py`) | ✅ usable from the day after filing; share counts carried through splits; checked on Apple's real filings across both splits |
+| GICS sectors, point-in-time (`sources/wikipedia.py`) | ✅ parser checked on 10 real revisions (2009–2025) |
+| RMT (Marchenko–Pastur) denoising | ✅ compared with Ledoit–Wolf and the factor model |
+| End-to-end build and monthly out-of-sample risk report (`factors/build.py`) | ✅ recovers a simulated market; forecasts verified free of look-ahead |
+| Run on real data | ❌ needs the Tiingo and SEC downloads; check market caps of multi-class companies (GOOGL, META, BRK-B) first |
 
 ---
 

@@ -14,6 +14,7 @@ import polars as pl
 import pytest
 
 from semn.factors import (
+    FUNDAMENTAL_STYLES,
     asset_covariance,
     bias_statistic,
     diagnostics,
@@ -21,6 +22,7 @@ from semn.factors import (
     fit_factor_returns,
     ledoit_wolf,
     next_returns,
+    rmt_clip,
     specific_variance,
     standardize,
     style_exposures,
@@ -72,10 +74,11 @@ class TestExposures:
         x = style_exposures(_returns({"NEW": np.full(30, 0.01)}), pl.DataFrame({"date": DAYS, "ret": np.full(400, 0.01)}))
         assert x.filter(pl.col("date") == DAYS[29])[["beta", "momentum", "volatility"]].null_count().row(0) == (1, 1, 1)
 
-    def test_size_from_market_cap(self):
+    def test_size_and_value_from_fundamentals(self):
         rets = _returns({"A": np.zeros(5)})
-        cap = pl.DataFrame({"date": DAYS[:5], "security_id": "A", "market_cap": [1e9] * 5})
-        assert style_exposures(rets, pl.DataFrame({"date": DAYS, "ret": np.zeros(400)}), cap)["size"][0] == pytest.approx(np.log(1e9))
+        fund = pl.DataFrame({"date": DAYS[:5], "security_id": "A", "market_cap": [1e9] * 5, "book": [4e8] * 5, "net_income": [-5e7] * 5})
+        x = style_exposures(rets, pl.DataFrame({"date": DAYS, "ret": np.zeros(400)}), fund)
+        assert x.select(FUNDAMENTAL_STYLES).row(0) == pytest.approx((np.log(1e9), 0.4, -0.05))
 
 
 class TestStandardize:
@@ -172,6 +175,17 @@ class TestCovariance:
         ref, ref_shrink = sk.ledoit_wolf(R)
         assert shrink == pytest.approx(ref_shrink) and ours == pytest.approx(ref)
         assert diagnostics(np.cov(R.T, bias=True))["condition_number"] > diagnostics(ours)["condition_number"]
+
+    def test_rmt_clip_keeps_signal_and_variances_and_removes_noise(self):
+        """One common factor in 100 assets: one eigenvalue survives, the noise ones become (nearly) equal."""
+        rng = np.random.default_rng(6)
+        R = 0.01 * (rng.normal(size=(250, 1)) + rng.normal(size=(250, 100)))
+        clipped = rmt_clip(R)
+        assert np.diag(clipped) == pytest.approx(R.var(axis=0))
+        true = 0.01 ** 2 * (np.ones((100, 100)) + np.eye(100))
+        sample = np.cov(R.T)
+        assert np.linalg.norm(clipped - true) < np.linalg.norm(sample - true)
+        assert diagnostics(clipped)["psd"] and diagnostics(clipped)["condition_number"] < diagnostics(sample)["condition_number"] / 3
 
     def test_model_covariance_is_psd_and_calibrated(self):
         """Fit on the first 250 days, forecast the next 100: bias statistic ≈ 1."""

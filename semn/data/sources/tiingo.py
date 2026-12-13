@@ -21,7 +21,7 @@ the swap on the same day.
 Known free-data limits (see ROADMAP D1)
 ---------------------------------------
 * No delisting returns or reasons: delistings get the 0% fallback.
-* No GICS history and no shares outstanding (market cap); Phase 2 needs another source.
+* No GICS history and no shares outstanding: those come from ``semn.data.sources.edgar``.
 * A reused ticker's *older* listing usually has no downloadable prices.
 * Free tier rate limits (50 requests/hour at the time of writing): downloads are
   cached per ticker and resumable; rerun after :class:`RateLimited`.
@@ -63,7 +63,7 @@ ACTIVE_LAG_DAYS = 7
 
 HttpGet = Callable[[str, dict], tuple[int, bytes]]
 
-#: Free data has no GICS history; Phase 2 needs another source for sectors.
+#: Tiingo has no GICS history; ``semn.data.sources.edgar`` adds it.
 NO_GICS = pl.DataFrame(schema={"security_id": pl.Utf8, "gics_sector": pl.Utf8, "gics_industry": pl.Utf8,
                                "valid_from": pl.Date, "valid_to": pl.Date})
 
@@ -345,10 +345,10 @@ def price_tables(listings: pl.DataFrame, cache_dir: str | Path) -> dict[str, pl.
 # End to end
 # ---------------------------------------------------------------------------
 
-def download(url: str, path: Path, http_get: HttpGet = _http_get) -> Path:
+def download(url: str, path: Path, http_get: HttpGet = _http_get, headers: Optional[dict] = None) -> Path:
     """Fetch a public file once; later calls reuse the copy (delete it to refresh)."""
     if not path.exists():
-        status, body = http_get(url, {})
+        status, body = http_get(url, headers or {})
         if status != 200:
             raise RuntimeError(f"HTTP {status} downloading {url}")
         path.parent.mkdir(parents=True, exist_ok=True)
