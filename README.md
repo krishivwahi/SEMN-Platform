@@ -7,17 +7,17 @@ SEMN is a research platform for cross-sectional, market-neutral strategies on S&
 It is designed around point-in-time data: every input is used only from the date it was publicly known.
 
 The data layer and the factor risk model are implemented. Alpha modelling, portfolio construction,
-validation and execution are in development.
+validation and execution are planned.
 
 | Stage | Scope | Status |
 |---|---|---|
-| 1. Data | Point-in-time universe, total returns, reproducible snapshots | Complete |
-| 2. Risk | Factor exposures, factor and residual returns, covariance estimation | Implemented; tested on simulated data |
-| 3. Alpha | Cross-sectional ranking of residual returns | Next |
-| 4. Portfolio | Constrained optimizer, transaction costs, reference backtester | Planned |
-| 5. Validation | Combinatorial purged cross-validation, Deflated Sharpe Ratio, capacity | Planned |
-| 6. Execution | C++20 core with Python parity tests | Planned |
-| 7. Reporting | Tear sheet and deterministic replay | Planned |
+| Data | Point-in-time universe, total returns, reproducible snapshots | Complete |
+| Risk | Factor exposures, factor and residual returns, covariance estimation | Implemented; tested on simulated data |
+| Alpha | Cross-sectional ranking of residual returns | Next |
+| Portfolio | Constrained optimizer, transaction costs, reference backtester | Planned |
+| Validation | Combinatorial purged cross-validation, Deflated Sharpe Ratio, capacity | Planned |
+| Execution | C++20 core with Python parity tests | Planned |
+| Reporting | Tear sheet and deterministic replay | Planned |
 
 No performance results are reported yet: the model has not been run on real market data.
 
@@ -26,9 +26,9 @@ No performance results are reported yet: the model has not been run on real mark
 ### Point-in-time data
 
 - **Universe.** Historical S&P 500 membership, including companies later acquired or delisted, filtered
-  by raw price (≥ $5) and 20-day average dollar volume (≥ $25M) as of each date.
-- **Identifiers.** Securities are keyed by a permanent `security_id`, so ticker changes (FB to META) and
-  reused tickers never merge two companies.
+  by raw price (at least $5) and 20-day average dollar volume (at least $25M) as of each date.
+- **Identifiers.** Securities are keyed by a permanent `security_id`, so a ticker change (FB to META)
+  does not split a company's history and a reused ticker does not merge two companies.
 - **Returns.** Total returns are computed from raw prices, splits, dividends and delisting returns.
 - **Fundamentals.** SEC filings are used from the day after filing, not from the period end they describe.
 - **Sectors.** GICS classifications are taken as published at the time, so later reclassifications are not
