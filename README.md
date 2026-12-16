@@ -1,86 +1,115 @@
-# SEMN — Systematic Equity Research Platform
+# SEMN: Systematic Equity Market-Neutral Research Platform
 
-A research platform for **market-neutral US equity strategies**, built phase by phase:
-point-in-time data → factor risk model → cross-sectional ranking → portfolio optimizer →
-validation (CPCV, Deflated Sharpe Ratio) → tear-sheet. Python and Polars; a C++20
-execution core is planned for Phase 6. Full plan and status: [ROADMAP.md](ROADMAP.md).
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-**Status:** Phase 1 (point-in-time data layer) and Phase 2 (factor risk model) are built and tested.
-The factor model has been validated on simulated markets with known answers; the run on real data is next.
+SEMN is a research platform for cross-sectional, market-neutral strategies on S&P 500 equities.
+It is designed around point-in-time data: every input is used only from the date it was publicly known.
 
-## What Phase 1 does
+The data layer and the factor risk model are implemented. Alpha modelling, portfolio construction,
+validation and execution are in development.
 
-- **Survivorship-bias-free S&P 500 universe.** Index membership is applied point in time
-  (`entry ≤ t < exit`), including companies that were later acquired or delisted.
-- **Permanent security IDs.** Every row is keyed by `security_id`, never by ticker, so ticker
-  changes (FB → META) and reused tickers (MRNA before and after Moderna) cannot mix two companies.
-- **Raw prices only.** The $5 price floor and 20-day dollar volume use what actually traded that day;
-  total returns are built from raw prices plus splits, dividends and delisting returns.
-- **NYSE calendar.** Staleness and windows are counted in real trading sessions.
-- **Reproducible snapshots.** Each universe build is saved under a hash of its contents, with a
-  manifest of input-file hashes, parameters and code revision; the hash is checked on load.
-- **Data-quality report.** Coverage, missing bars, duplicates, bad prices, unexplained
-  >50% moves, split-day volume and membership gaps.
+| Stage | Scope | Status |
+|---|---|---|
+| 1. Data | Point-in-time universe, total returns, reproducible snapshots | Complete |
+| 2. Risk | Factor exposures, factor and residual returns, covariance estimation | Implemented; tested on simulated data |
+| 3. Alpha | Cross-sectional ranking of residual returns | Next |
+| 4. Portfolio | Constrained optimizer, transaction costs, reference backtester | Planned |
+| 5. Validation | Combinatorial purged cross-validation, Deflated Sharpe Ratio, capacity | Planned |
+| 6. Execution | C++20 core with Python parity tests | Planned |
+| 7. Reporting | Tear sheet and deterministic replay | Planned |
 
-On the free data sources, 85% (2010) to 99.6% (2024) of historical S&P 500 members map to a
-security with prices; the rest are listed in an `unmapped_membership` report. Known gaps of free
-data (no delisting returns, sectors edited by volunteers) are recorded under D1 in the roadmap.
+No performance results are reported yet: the model has not been run on real market data.
 
-## What Phase 2 does
+## Methodology
 
-- **Fundamentals by filing date.** Shares, book equity and net income from SEC EDGAR are used from the
-  day after they were filed, never from the period they describe. Share counts are carried through splits.
-- **Sectors as they were.** GICS sectors come from monthly historical revisions of Wikipedia's S&P 500
-  table, so a 2018 reclassification is not visible in 2017 and acquired companies keep their sector.
-- **Factor model.** Beta, size, book-to-price, earnings yield, 12-1 momentum, reversal, volatility and sector
-  factors; a daily cross-sectional regression gives factor returns and the residuals Phase 3 will predict.
-- **Risk forecasts, tested out of sample.** The factor model, Ledoit–Wolf and random-matrix denoising are
-  compared with the sample covariance every month on the following 21 sessions.
+### Point-in-time data
 
-## Layout
+- **Universe.** Historical S&P 500 membership, including companies later acquired or delisted, filtered
+  by raw price (≥ $5) and 20-day average dollar volume (≥ $25M) as of each date.
+- **Identifiers.** Securities are keyed by a permanent `security_id`, so ticker changes (FB to META) and
+  reused tickers never merge two companies.
+- **Returns.** Total returns are computed from raw prices, splits, dividends and delisting returns.
+- **Fundamentals.** SEC filings are used from the day after filing, not from the period end they describe.
+- **Sectors.** GICS classifications are taken as published at the time, so later reclassifications are not
+  visible in earlier periods.
+- **Reproducibility.** Universe snapshots are content-hashed and stored with a manifest of input hashes,
+  parameters and code revision.
 
-```
-semn/data/
-├── calendar.py            NYSE sessions, rebalance dates
-├── security_master.py     security_id with dated ticker and GICS history
-├── corporate_actions.py   total returns, delisting returns
-├── fundamentals.py        market cap and accounting values by filing date
-├── universe.py            point-in-time universe and exclusion report
-├── quality.py             data-quality report
-├── store.py               Parquet store (year partitions)
-├── snapshot.py            content-hashed snapshots + manifests
-├── clickhouse_loader.py   optional ClickHouse tick/bar backend
-└── sources/               free adapters (Tiingo, S&P 500 membership, Wikipedia sectors, SEC EDGAR)
-semn/factors/
-├── exposures.py           beta, momentum, reversal, volatility, size, value; standardization
-├── risk_model.py          cross-sectional WLS: factor returns and residuals
-├── covariance.py          XFXᵀ + D, Ledoit–Wolf, RMT denoising, diagnostics, bias statistic
-└── build.py               end to end: store → exposures, factor returns, residuals, risk report
-tests/                     offline tests; no network or API key needed
-```
+### Factor risk model
 
-## Run
+Daily returns are decomposed by cross-sectional weighted least squares, with weights proportional to
+the square root of market cap:
+
+$$r_{t+1} = X_t f_{t+1} + \varepsilon_{t+1}$$
+
+$X_t$ holds sector indicators and seven style exposures: beta, size, book-to-price, earnings yield,
+12-1 month momentum, short-term reversal and volatility. Styles are winsorized and standardized to a
+cap-weighted mean of zero and unit standard deviation. The residuals $\varepsilon$ are the prediction
+target for the alpha stage.
+
+Asset covariance combines exponentially weighted factor covariance $F$ and specific variance $D$:
+
+$$\Sigma = X F X^\top + D$$
+
+It is compared each month with the sample covariance, Ledoit–Wolf shrinkage and Marchenko–Pastur
+eigenvalue clipping. Every estimate is tested on the following 21 sessions using bias statistics and
+the realized volatility of minimum-variance portfolios.
+
+## Data sources and limitations
+
+| Data | Source |
+|---|---|
+| Prices, splits, dividends | [Tiingo](https://www.tiingo.com) |
+| Index membership | [fja05680/sp500](https://github.com/fja05680/sp500) |
+| GICS sectors, company identifiers | Dated revisions of Wikipedia's S&P 500 list |
+| Shares outstanding, book equity, net income | [SEC EDGAR](https://www.sec.gov/edgar) |
+
+- **Residual survivorship bias.** 85% of index members in 2010 map to a security in the price source,
+  rising to 99.6% in 2024. Unmapped members are reported, not silently dropped.
+- **Delisting returns are unavailable** from these sources and default to zero, which overstates the
+  returns of failed companies.
+- **Share counts** of companies with several share classes are approximate.
+- **Sectors** come from a community-edited source, sampled monthly.
+
+## Getting started
+
+Requires Python 3.11 or later.
 
 ```bash
+git clone https://github.com/krishivwahi/SEMN-Platform.git
+cd SEMN-Platform
 pip install -e ".[dev]"
-pytest                      # 125 tests
+pytest
 ```
 
-Download the free data (key from tiingo.com; the free tier allows 50 requests/hour, so a
-2010+ build takes about 15 hours and resumes where it stopped):
+The test suite runs offline and needs no API keys.
+
+To build the dataset and the risk model, set a free Tiingo API key and the contact details that the SEC
+asks automated clients to provide:
 
 ```bash
-export TIINGO_API_KEY=...
-python -m semn.data.sources.tiingo --start 2010-01-01 --root data/store --cache data/cache
-```
-
-Then add sectors and fundamentals, and build the factor model. SEC and Wikipedia ask automated
-clients to identify themselves, so give a name and contact address:
-
-```bash
+export TIINGO_API_KEY="your-key"
 export DATA_USER_AGENT="Your Name you@example.com"
-python -m semn.data.sources.edgar --root data/store --cache data/cache
-python -m semn.factors.build --root data/store
+
+python -m semn.data.sources.tiingo --start 2010-01-01   # prices and membership
+python -m semn.data.sources.edgar                       # sectors and fundamentals
+python -m semn.factors.build                            # exposures, returns, risk report
 ```
 
-Vendor data stays in `data/`, which is git-ignored (Tiingo's terms forbid redistribution).
+The price download takes about 15 hours on Tiingo's free tier and can be resumed. Downloaded data is
+stored in `data/` and is not redistributed.
+
+## Project structure
+
+```
+semn/
+├── data/        Universe, corporate actions, fundamentals, storage, data-quality checks
+│   └── sources/ Tiingo, SEC EDGAR, Wikipedia and index-membership adapters
+└── factors/     Exposures, cross-sectional regression, covariance, end-to-end build
+tests/           Offline test suite
+```
+
+## License
+
+[MIT](LICENSE). For research and education only; not investment advice.
